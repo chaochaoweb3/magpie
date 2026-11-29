@@ -874,6 +874,10 @@ type file struct {
 	// when one goes. Off, as it is unless set, a found group is a model
 	// two or more providers serve.
 	AutoGroupsOfOne bool `json:"autoGroupsOfOne,omitempty"`
+	// AutoGroupsExcludeOff: count only providers on now when finding
+	// groups (#2863). By default a provider switched off for a while
+	// stays in its found groups (#2671).
+	AutoGroupsExcludeOff bool `json:"autoGroupsExcludeOff,omitempty"`
 	// Order is the order the user put the providers in on the Providers
 	// tab (#499), by id; one not in it follows those that are, in the
 	// order it was added (see SetOrder).

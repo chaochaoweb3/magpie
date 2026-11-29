@@ -86,6 +86,8 @@ const groupUsage = `usage:
   magpie group auto one [on|off]          a model one provider alone serves is a found group too (off by
                                           default), so auto/<model> is there before a second provider lists it
                                           and stays when one goes; groups you made or changed stay as they are
+  magpie group auto exclude-off [on|off]  count only enabled providers in found groups (off by default);
+                                          agents keep their group id and use its model if the group goes
   magpie group rule add|rm|mv <id> …      rules: which model a turn goes to first, by its length, an image,
                                           the reasoning asked for or the agent (magpie group rule help)
 
@@ -1108,6 +1110,9 @@ func autoGroupsCmd(args []string) error {
 		if provider.AutoGroupsOfOneOn() {
 			fmt.Println("groups of one provider are", green.Render("on"), muted.Render("· magpie group auto one off"))
 		}
+		if provider.AutoGroupsExcludeOffOn() {
+			return autoGroupsExcludeOffCmd(nil)
+		}
 		return nil
 	}
 	var on bool
@@ -1119,8 +1124,10 @@ func autoGroupsCmd(args []string) error {
 		return autoGroupSkipCmd(args[1:])
 	case "one":
 		return autoGroupsOfOneCmd(args[1:])
+	case "exclude-off":
+		return autoGroupsExcludeOffCmd(args[1:])
 	default:
-		return fmt.Errorf("magpie group auto [on|off|skip <provider>…|skip none|one on|off]")
+		return fmt.Errorf("magpie group auto [on|off|skip <provider>…|skip none|one [on|off]|exclude-off [on|off]]")
 	}
 	if len(args) > 1 {
 		return fmt.Errorf("magpie group auto [on|off]")
@@ -1215,6 +1222,35 @@ func autoGroupsOfOneCmd(args []string) error {
 		}
 	} else {
 		fmt.Println(green.Render("✓"), "groups of one provider are off", muted.Render("· a request for one goes to its model"))
+	}
+	return nil
+}
+
+// autoGroupsExcludeOffCmd reports or changes which providers count in
+// found groups (#2863). Agents keep their group ids and AutoStandIn
+// serves requests that still name a group the switch took away.
+func autoGroupsExcludeOffCmd(args []string) error {
+	const usage = "magpie group auto exclude-off [on|off]"
+	if len(args) > 1 {
+		return fmt.Errorf(usage)
+	}
+	if len(args) == 1 {
+		var on bool
+		switch strings.ToLower(args[0]) {
+		case "on", "true", "yes", "1":
+			on = true
+		case "off", "false", "no", "0":
+		default:
+			return fmt.Errorf(usage)
+		}
+		if err := provider.SetAutoGroupsExcludeOff(on); err != nil {
+			return err
+		}
+	}
+	if provider.AutoGroupsExcludeOffOn() {
+		fmt.Println("excluding switched-off providers is", green.Render("on"), muted.Render("· only enabled providers count in found groups"))
+	} else {
+		fmt.Println("excluding switched-off providers is", amber.Render("off"), muted.Render("· switched-off providers still count in found groups"))
 	}
 	return nil
 }

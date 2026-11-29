@@ -23,17 +23,17 @@ const models = [
 const info = (ids) => ids.map((id) => ({ id, ready: true }));
 const found = { id: "auto-m", name: "Model M", members: ["a/m", "b/m"], auto: true, ready: true, memberInfo: info(["a/m", "b/m"]) };
 const mine = { id: "mine", name: "Mine", members: ["a/x", "b/m"], ready: true, memberInfo: info(["a/x", "b/m"]) };
-const groups = (on, moved) => ({ models, pools: [], deciders: [], found: on, groups: on ? [mine, found] : [mine], ...(moved ? { moved } : {}) });
+const groups = (on, excludeOff, moved) => ({ models, pools: [], deciders: [], found: on, excludeOff, groups: on && !excludeOff ? [mine, found] : [mine], ...(moved ? { moved } : {}) });
 
 const words = {
   en: { label: "Find groups on their own", onHint: "becomes a group of them", offHint: "only the groups you made or changed",
-    moved: "Claude Code moved to a/m", back: "Found groups are on" },
+    moved: "Claude Code moved to a/m", back: "Found groups are on", exclude: "Exclude switched-off providers" },
   zh: { label: "自动创建路由组", onHint: "会自动成组", offHint: "只列出和提供你新建或改过的组",
-    moved: "Claude Code 已改用 a/m", back: "已开启自动创建路由组" },
+    moved: "Claude Code 已改用 a/m", back: "已开启自动创建路由组", exclude: "排除已关闭的供应商" },
 };
 
 function serve(lang, posts) {
-  let on = true;
+  let on = true, excludeOff = false;
   const state = { agents: [{ id: "claude", name: "Claude Code", path: "/test/claude", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
   return async (r) => {
     const url = new URL(r.request().url());
@@ -47,12 +47,18 @@ function serve(lang, posts) {
       return json({ mine: true, now: new Date().toISOString(), seq: 1, totals: { requests: 0, rerouted: 0, errors: 0 }, routes: [] });
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
-    if (url.pathname === "/api/groups") return json(groups(on));
+    if (url.pathname === "/api/groups") return json(groups(on, excludeOff));
     if (url.pathname === "/api/groups/found") {
       const body = JSON.parse(r.request().postData() || "{}");
       posts.push(body);
       on = body.on;
-      return json(groups(on, on ? null : [{ agent: "Claude Code", field: "model", from: "group/auto-m", to: "a/m" }]));
+      return json(groups(on, excludeOff, on ? null : [{ agent: "Claude Code", field: "model", from: "group/auto-m", to: "a/m" }]));
+    }
+    if (url.pathname === "/api/groups/excludeoff") {
+      const body = JSON.parse(r.request().postData() || "{}");
+      posts.push({ excludeOff: body });
+      excludeOff = body.on;
+      return json(groups(on, excludeOff));
     }
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true, url: "http://127.0.0.1:3999" } });
     if (url.pathname.startsWith("/api/")) return json({});
@@ -96,7 +102,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         return [...s.children].map((c) => c.className).filter((c) => c !== "rt-goff");
       });
       assert.deepEqual(order.slice(0, 4), ["row-head", "list rt-groups", "row-head rt-gset-head", "list rt-gset"]);
-      assert.deepEqual(await page.evaluate(() => [...document.querySelector(".rt-gset").children].map((c) => c.className)), ["rt-gfound hint-row", "rt-gnames hint-row", "rt-gdef rt-gdef-sink hint-row", "rt-gdef rt-gdef-first hint-row", "rt-gdef rt-gdef-patience hint-row"]);
+      assert.deepEqual(await page.evaluate(() => [...document.querySelector(".rt-gset").children].map((c) => c.className)), ["rt-gfound hint-row", "rt-gexcludeoff hint-row", "rt-gnames hint-row", "rt-gdef rt-gdef-sink hint-row", "rt-gdef rt-gdef-first hint-row", "rt-gdef rt-gdef-patience hint-row"]);
+      const exclude = page.getByRole("switch", { name: w.exclude });
+      assert.equal(await exclude.getAttribute("aria-checked"), "false");
       const border = await sw.evaluate((e) => { const c = getComputedStyle(e); return c.borderLeftWidth !== c.borderRightWidth || c.borderLeftColor !== c.borderRightColor; });
       assert.equal(border, false, "no left-border accent");
 
@@ -109,6 +117,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForFunction(() => document.querySelector(".rt-gfound button[role=switch]")?.getAttribute("aria-checked") === "false");
       assert.deepEqual(posts, [{ on: false }]);
       await card("Model M").waitFor({ state: "detached" }); // the found group left the list
+      assert.equal(await exclude.isVisible(), false);
       assert.equal(await card("Mine").count(), 1, "the user's group stays");
       assert((await box.textContent()).includes(w.offHint), "it says what is listed now");
       await page.waitForFunction((m) => document.querySelector("#status").textContent.includes(m), w.moved);
@@ -120,6 +129,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await box.locator("button[role=switch]").getAttribute("aria-checked"), "true");
       await page.waitForFunction((m) => document.querySelector("#status").textContent.includes(m), w.back);
       assert.equal(await at(), before, "nor did the second");
+
+      await exclude.click();
+      await card("Model M").waitFor({ state: "detached" });
+      assert.equal(await exclude.getAttribute("aria-checked"), "true");
+      assert.deepEqual(posts.at(-1), { excludeOff: { on: true } });
+      assert.equal(await card("Mine").count(), 1);
+      await exclude.click();
+      await card("Model M").waitFor();
+      assert.equal(await exclude.getAttribute("aria-checked"), "false");
+      assert.deepEqual(posts.at(-1), { excludeOff: { on: false } });
 
       const missing = await page.evaluate(() => [
         "Find groups on their own", "Found groups are on", "Found groups are off: only yours are listed and served",

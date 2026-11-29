@@ -55,6 +55,18 @@ goes to its model (`AutoStandIn`); a group of one that one of the user's
 holds keeps it on until taken out (`foundHeld`, as `SetAutoGroups` does;
 `TestAutoGroupsOfOne`).
 
+By default, switched-off providers still count in found groups, and
+routing skips their members (#2671). **Exclude switched-off providers**
+beside **Find groups on their own** (`POST /api/groups/excludeoff`,
+`magpie group auto exclude-off on`) saves `autoGroupsExcludeOff` in
+providers.json (#2863). Discovery then counts only providers on now,
+including those available only through routing groups. The usual minimum
+of two still applies unless groups of one are on.
+[`SetAutoGroupsExcludeOff`](../../internal/provider/group.go) refuses to
+remove a found group held as a member or classifier by a user's group.
+Agents keep their group ids, and `AutoStandIn` serves a request for a
+group this took away from a provider that still serves its model.
+
 ## Responsibilities and sources of truth
 
 | Part | Responsibility | Source |

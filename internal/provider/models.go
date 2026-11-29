@@ -3999,9 +3999,10 @@ func entriesOff(off func(pid, model string) bool) []Entry {
 	return entriesOf(Provider.On, off)
 }
 
-// heldOffEntries are the models of the providers the user switched off,
-// which the groups magpie finds keep (foundFrom). One without a key, a
-// plugin not signed in, finds no group.
+// heldOffEntries are the models of ready providers switched off or kept
+// to an agent. Found groups keep them by default (foundFrom), and leave
+// them out while AutoGroupsExcludeOff is on. One without a key, a plugin
+// not signed in, finds no group in either mode.
 func heldOffEntries() []Entry {
 	return heldOf("off entries", func() []Entry {
 		return keptOf("off entries", func() []Entry {

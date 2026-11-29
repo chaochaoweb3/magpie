@@ -131,6 +131,49 @@ func TestGroupsOfOneSwitch(t *testing.T) {
 	}
 }
 
+func TestGroupsExcludeOffSwitch(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	for _, id := range []string{"a", "b"} {
+		if err := provider.Save(provider.Provider{ID: id, Name: id, Key: "k" + id, Chat: "http://127.0.0.1:1/v1", Models: []string{"m"}, Off: id == "b"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mux := http.NewServeMux()
+	groupRoutes(mux)
+	state := func(method, path, body string) groupsJSON {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s %s %s: %d %s", method, path, body, w.Code, w.Body)
+		}
+		var wire struct {
+			groupsJSON
+			ExcludeOff *bool `json:"excludeOff"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &wire); err != nil {
+			t.Fatal(err)
+		}
+		if wire.ExcludeOff == nil {
+			t.Fatalf("missing excludeOff in %s", w.Body)
+		}
+		wire.groupsJSON.ExcludeOff = *wire.ExcludeOff
+		return wire.groupsJSON
+	}
+	if st := state("GET", "/api/groups", ""); st.ExcludeOff || len(st.Groups) != 1 || st.Groups[0].ID != "auto-m" {
+		t.Fatalf("off by default: %v %+v", st.ExcludeOff, st.Groups)
+	}
+	if st := state("POST", "/api/groups/excludeoff", `{"on":true}`); !st.ExcludeOff || len(st.Groups) != 0 || !provider.AutoGroupsExcludeOffOn() {
+		t.Fatalf("on: %v %+v", st.ExcludeOff, st.Groups)
+	}
+	if st := state("POST", "/api/groups/excludeoff", `{"on":false}`); st.ExcludeOff || len(st.Groups) != 1 || st.Groups[0].ID != "auto-m" || provider.AutoGroupsExcludeOffOn() {
+		t.Fatalf("off again: %v %+v", st.ExcludeOff, st.Groups)
+	}
+}
+
 // groups/skip keeps providers out of the groups magpie finds
 // (chenxiang0010 on Discord): the state names them, and lists every
 // provider that can be, one kept out that is gone too.

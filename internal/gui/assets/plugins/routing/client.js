@@ -6501,6 +6501,7 @@ function routingPage(part) {
   // whether magpie finds groups on its own, by the list it fills (蓝猫 on
   // Discord: they could only be removed one at a time)
   const gFound = el("div", "rt-gfound hint-row");
+  const gExcludeOff = el("div", "rt-gexcludeoff hint-row");
   // how the agents' lists name every group, one setting for them all (and
   // for the providers' models), so it sits over the groups rather than in
   // one group's editor (PAMI on Discord)
@@ -6547,7 +6548,7 @@ function routingPage(part) {
   sHead.append(el("span", "label", t("Settings")));
   const gSet = el("div", "list rt-gset");
   gSet.dataset.feature = "groups";
-  gSet.append(gFound, gNames, ...gDefs);
+  gSet.append(gFound, gExcludeOff, gNames, ...gDefs);
   // what few change, folded under Advanced below them: whether a model one
   // provider alone serves is a found group too (realLemonawa on X), shown
   // while found groups are on
@@ -7224,6 +7225,7 @@ function routingPage(part) {
       // so the key being typed into it lands once (#1055)
       replaceKeeping(gHead, head);
       drawFound();
+      drawExcludeOff();
       drawOne();
       drawNames();
       drawDefaults();
@@ -7954,6 +7956,36 @@ function routingPage(part) {
       : t("Off: only the groups you made or changed are listed and served. An agent set to a found group is moved to its model from one provider, and a request still naming one goes there too.")));
     if (on) txt.append(skipPick());
     gFound.replaceChildren(txt, s);
+  }
+  // drawExcludeOff: count only providers on now when finding groups
+  // (#2863). An agent keeps its group id if the group goes away.
+  function drawExcludeOff() {
+    gExcludeOff.hidden = groups.found === false;
+    const on = groups.excludeOff === true;
+    const s = el("button", "lib-switch" + (on ? " on" : ""));
+    s.type = "button";
+    s.setAttribute("role", "switch");
+    s.setAttribute("aria-checked", String(on));
+    s.setAttribute("aria-label", t("Exclude switched-off providers"));
+    s.append(el("i"));
+    s.onclick = (e) => { e.stopPropagation(); setExcludeOff(!on, s); };
+    const txt = el("div", "txt");
+    txt.append(el("b", "", t("Exclude switched-off providers")), el("small", "expl", t("Count only providers that are on, including those available only through routing groups. Switched-off providers cannot form or keep a group of two. Off by default, so temporarily switched-off providers stay in found groups.")));
+    gExcludeOff.replaceChildren(txt, s);
+  }
+  async function setExcludeOff(on, s) {
+    if (groupDirty() && !(await confirmDiscard())) return;
+    s.disabled = true;
+    try {
+      groups = groupsFrom(await api("groups/excludeoff", { on }));
+      gEdit = null;
+      renderGroups();
+      load(); // the gateway's model list, the agents' pickers
+    } catch (e) {
+      status(e.message, "err");
+    } finally {
+      s.disabled = false;
+    }
   }
   // drawOne: the switch under Advanced for a group of a model one provider
   // alone serves (provider.SetAutoGroupsOfOne): on, auto/<model> is there

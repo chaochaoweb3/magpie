@@ -39,6 +39,8 @@ type groupsJSON struct {
 	// OfOne: a model one provider alone serves is a found group too
 	// (provider.AutoGroupsOfOneOn), set under the page's Advanced
 	OfOne bool `json:"ofOne"`
+	// ExcludeOff: only enabled providers count in found groups (#2863).
+	ExcludeOff bool `json:"excludeOff"`
 	// Skip: the providers kept out of found groups, by id
 	// (provider.AutoGroupSkip); Skippable: those that can be, each a
 	// provider ready to serve, switched off or not, and one in Skip that
@@ -390,7 +392,7 @@ func groupAccounts(gs []provider.Group) map[string][]keyModelJSON {
 func groupsState() groupsJSON {
 	_, offset := time.Now().Zone()
 	out := groupsJSON{Groups: []groupJSON{}, Models: []modelRef{}, Pools: []poolJSON{}, Deciders: []modelRef{}, Drawers: []modelRef{}, Found: provider.AutoGroupsOn(), OfOne: provider.AutoGroupsOfOneOn(), Templates: provider.Templates(),
-		Clock: clockJSON{Zone: provider.LocalZone(), Offset: offset}}
+		ExcludeOff: provider.AutoGroupsExcludeOffOn(), Clock: clockJSON{Zone: provider.LocalZone(), Offset: offset}}
 	out.JSRoutings = middleware.Routings()
 	out.Links, out.From = groupshare.Shared(), groupshare.Sources()
 	def := settings.Load()
@@ -628,7 +630,7 @@ func groupRoutes(mux *http.ServeMux) {
 		var body struct {
 			provider.Group
 			From string `json:"from"` // the id the group had: another is a rename
-			On   bool   `json:"on"`   // found: magpie finds groups on its own; ofone: of one provider too
+			On   bool   `json:"on"`   // found, ofone and excludeoff: the switches for finding groups
 			// skip: the providers kept out of found groups
 			// (provider.SetAutoGroupSkip)
 			Skip []string `json:"skip"`
@@ -669,6 +671,8 @@ func groupRoutes(mux *http.ServeMux) {
 			// off, an agent set to a group of one is moved to its model,
 			// as turning found groups off does
 			moved, err = agent.Reseat(func() error { return provider.SetAutoGroupsOfOne(body.On) })
+		case "excludeoff":
+			err = provider.SetAutoGroupsExcludeOff(body.On)
 		case "skip":
 			// an agent set to a found group skipping took away is moved to
 			// its model from one provider, as turning found groups off does

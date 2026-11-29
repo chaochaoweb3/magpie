@@ -906,16 +906,46 @@ func SetAutoGroupsOfOne(on bool) error {
 	if f.AutoGroupsOfOne == on {
 		return nil
 	}
+	f.AutoGroupsOfOne = on
 	if !on {
 		entries := providerEntries()
-		two := foundGroupsOf(entries, 2)
+		two := foundGroupsOf(entries, f)
 		if err := foundHeld(groupsIn(entries), func(g Group) bool {
 			return !slices.ContainsFunc(two, func(o Group) bool { return o.ID == g.ID })
 		}); err != nil {
 			return err
 		}
 	}
-	f.AutoGroupsOfOne = on
+	return store(f)
+}
+
+// AutoGroupsExcludeOffOn reports whether only providers on now count
+// when magpie finds groups. It is off until the user turns it on.
+func AutoGroupsExcludeOffOn() bool { return load().AutoGroupsExcludeOff }
+
+// SetAutoGroupsExcludeOff counts only providers on now when finding
+// groups, or lets ready providers switched off count again (#2863).
+// A found group this takes away stays usable by agents through its model
+// (AutoStandIn). If a group of the user's holds it as a member or
+// classifier, it has to be taken out or made the user's first.
+func SetAutoGroupsExcludeOff(on bool) error {
+	f, err := read()
+	if err != nil {
+		return err
+	}
+	if f.AutoGroupsExcludeOff == on {
+		return nil
+	}
+	f.AutoGroupsExcludeOff = on
+	if on && !f.NoAutoGroups {
+		entries := providerEntries()
+		remaining := foundGroupsOf(entries, f)
+		if err := foundHeld(groupsIn(entries), func(g Group) bool {
+			return !slices.ContainsFunc(remaining, func(o Group) bool { return o.ID == g.ID })
+		}); err != nil {
+			return err
+		}
+	}
 	return store(f)
 }
 
@@ -1041,8 +1071,10 @@ var editionTwins = map[string]string{
 // its model (a provider removed, or its list without the model: canlee886
 // on X, a Codex thread saved on group/auto-gpt-6-1-sol failed every turn
 // with 404) while groups of one are off, or once those are turned off
-// (SetAutoGroupsOfOne). It is its model, from the first provider that serves it, one
-// not kept out first, as "provider/model": the same model, never another.
+// (SetAutoGroupsOfOne), or when counting only providers on takes it away
+// (SetAutoGroupsExcludeOff, #2863). It is its model, from the first provider
+// that serves it, one not kept out first, as "provider/model": the same
+// model, never another.
 // An agent set to the group, or a session begun on it, keeps working, on
 // one provider. ok is false for any other id, a group there is, a group
 // the user has of that id, one they removed, and a model no provider
@@ -1111,24 +1143,26 @@ func GoneAutoGroup(ref string) bool {
 	return !ok
 }
 
-// foundGroups are the groups magpie finds (autoGroups) among entries and
-// the models of the providers switched off: one switched off for a while
-// stays in the group, a member the gateway skips (membersIn), rather than
-// taking a group of two away with every agent, rule and group set to it.
-// A model only one provider serves is a group too while the user has
-// asked for that (AutoGroupsOfOne).
+// foundGroups are the groups magpie finds among entries. By default a
+// provider switched off for a while stays in its groups, a member the
+// gateway skips (membersIn), so a group of two stays available (#2671).
+// AutoGroupsExcludeOff finds them among providers on now alone (#2863).
+// AutoGroupsOfOne allows a model only one provider serves to form a group.
 func foundGroups(entries []Entry) []Group {
-	least := 2
-	if heldOf("file", load).AutoGroupsOfOne {
-		least = 1
-	}
-	return foundGroupsOf(entries, least)
+	return foundGroupsOf(entries, heldOf("file", load))
 }
 
-// foundGroupsOf is foundGroups of the models at least that many providers
-// serve.
-func foundGroupsOf(entries []Entry, least int) []Group {
-	return autoGroupsOf(unskipped(foundFrom(entries, heldOffEntries()), heldOf("file", load).AutoGroupSkip), heldSettings().ModelSameAs, least)
+// foundGroupsOf finds groups under f's settings, which a switch can
+// check against the current groups before storing its new setting.
+func foundGroupsOf(entries []Entry, f file) []Group {
+	least := 2
+	if f.AutoGroupsOfOne {
+		least = 1
+	}
+	if !f.AutoGroupsExcludeOff {
+		entries = foundFrom(entries, heldOffEntries())
+	}
+	return autoGroupsOf(unskipped(entries, f.AutoGroupSkip), heldSettings().ModelSameAs, least)
 }
 
 // unskipped is entries without the models of the providers skip names:

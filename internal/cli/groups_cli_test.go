@@ -370,6 +370,44 @@ func TestGroupAutoSkip(t *testing.T) {
 	}
 }
 
+func TestGroupAutoExcludeOff(t *testing.T) {
+	groupsHome(t)
+	if err := provider.SetOff("b", true); err != nil {
+		t.Fatal(err)
+	}
+	claudeSettings := filepath.Join(os.Getenv("HOME"), ".claude", "settings.json")
+	const picked = `{"model":"group/auto-m"}`
+	if err := os.MkdirAll(filepath.Dir(claudeSettings), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(claudeSettings, []byte(picked), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(want string, args ...string) {
+		t.Helper()
+		out, err := stdoutOf(t, func() error { return groupCmd(append([]string{"group", "auto"}, args...)) })
+		if err != nil || !strings.Contains(out, "excluding switched-off providers is "+want) {
+			t.Fatalf("%v: %q, %v, want status %s", args, out, err, want)
+		}
+	}
+	run("off", "exclude-off")
+	if err := groupCmd([]string{"group", "auto", "exclude-off", "on", "extra"}); err == nil || provider.AutoGroupsExcludeOffOn() {
+		t.Fatalf("extra argument accepted: %v", err)
+	}
+	run("on", "exclude-off", "on")
+	run("on")
+	if _, _, ok := provider.FindGroup("group/auto-m"); ok {
+		t.Fatal("auto-m still found with b excluded")
+	}
+	if got, err := os.ReadFile(claudeSettings); err != nil || string(got) != picked {
+		t.Fatalf("the agent's group pick changed: %s, %v", got, err)
+	}
+	run("off", "exclude-off", "off")
+	if _, _, ok := provider.FindGroup("group/auto-m"); !ok {
+		t.Fatal("auto-m was not restored with b counted again")
+	}
+}
+
 // A member saved in another case than its provider lists the model by is
 // that model, served, in `magpie groups` and `magpie group <id>` as in the
 // gateway: deepseek-agents/DeepSeek-V4-Pro read "not served" and the group
